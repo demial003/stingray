@@ -9,11 +9,6 @@
 #include <random>
 #include <stb/stb_image.h>
 
-#include <assimp/Importer.hpp>
-#include <assimp/postprocess.h>
-#include <assimp/scene.h>
-#include <assimp/version.h>
-
 #include <physics/particle.h>
 #include <physics/pworld.h>
 
@@ -52,7 +47,10 @@ stingray::renderer::Mesh grid;
 stingray::renderer::Mesh ocean;
 stingray::renderer::Mesh skybox;
 
-unsigned int fboAttachment;
+unsigned int rbo;
+unsigned int fbo;
+unsigned int quadVAO, quadVBO;
+unsigned int fbColorBuffer;
 int fbWidth, fbHeight;
 
 stingray::physics::Vec3 GRAVITY(0.0, -9.81, 0.0);
@@ -132,6 +130,24 @@ void drawRod(stingray::physics::Vec3 rPos, stingray::physics::Vec3 bPos,
   shader.setMat4("model", model);
   cylinder.Draw(shader);
 };
+
+void setupFramebufferTexture() {
+  float quadVertices[] = {-1.0f, 1.0f,  0.0f, 1.0f, -1.0f, -1.0f, 0.0f, 0.0f,
+                          1.0f,  -1.0f, 1.0f, 0.0f, -1.0f, 1.0f,  0.0f, 1.0f,
+                          1.0f,  -1.0f, 1.0f, 0.0f, 1.0f,  1.0f,  1.0f, 1.0f};
+
+  glGenVertexArrays(1, &quadVAO);
+  glGenBuffers(1, &quadVBO);
+  glBindVertexArray(quadVAO);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(quadVertices), &quadVertices,
+               GL_STATIC_DRAW);
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+                        (void *)(2 * sizeof(float)));
+}
 
 void framebuffer_size_callback(GLFWwindow *window, int width, int height) {
   if (!glfwWindowShouldClose(window)) {
@@ -370,7 +386,6 @@ unsigned int loadCubemap(std::vector<std::string> faces) {
 }
 
 int main(void) {
-
   GLFWwindow *window;
   glfwInit();
 #ifdef __APPLE__
@@ -391,6 +406,12 @@ int main(void) {
   }
 
   glfwMakeContextCurrent(window);
+  glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
+  glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
+  glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+  glfwSetScrollCallback(window, scroll_callback);
+  glfwSetCursorPosCallback(window, mouse_callback);
+  glfwSetKeyCallback(window, key_callback);
 
   if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
     std::cout << "Failed to initialize glad\n";
@@ -407,7 +428,35 @@ int main(void) {
                           GL_TRUE);
   }
 
-  glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
+  glGenFramebuffers(1, &fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+
+  glGenTextures(1, &fbColorBuffer);
+  glBindTexture(GL_TEXTURE_2D, fbColorBuffer);
+
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, fbWidth, fbHeight, 0, GL_RGB,
+               GL_UNSIGNED_BYTE, NULL);
+
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                         fbColorBuffer, 0);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                         fbColorBuffer, 0);
+
+  glGenRenderbuffers(1, &rbo);
+  glBindRenderbuffer(GL_RENDERBUFFER, rbo);
+  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, fbWidth,
+                        fbHeight);
+  glBindRenderbuffer(GL_RENDERBUFFER, 0);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                            GL_RENDERBUFFER, rbo);
+  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    std::cout << "ERROR::FRAMEBUFFER:: Framebuffer is not complete!"
+              << std::endl;
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
   glViewport(0, 0, fbWidth, fbHeight);
   glCullFace(GL_BACK);
   glEnable(GL_DEPTH_TEST);
@@ -415,12 +464,6 @@ int main(void) {
   glEnable(GL_CULL_FACE);
   glDisable(GL_CULL_FACE);
   // glCheckError();
-
-  glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
-  glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-  glfwSetScrollCallback(window, scroll_callback);
-  glfwSetCursorPosCallback(window, mouse_callback);
-  glfwSetKeyCallback(window, key_callback);
 
 #if __APPLE__
   stingray::renderer::Shader shader("../shaders-mac/shader.vert",
@@ -444,6 +487,8 @@ int main(void) {
                                          "../shaders/ocean.frag");
   stingray::renderer::Shader skyboxShader("../shaders/skybox.vert",
                                           "../shaders/skybox.frag");
+  stingray::renderer::Shader frameBufferShader("../shaders/framebuffer.vert",
+                                               "../shaders/framebuffer.frag");
 #endif
 
   stingray::physics::ParticleWorld world(2, 4);
@@ -463,6 +508,7 @@ int main(void) {
                                  "../assets/Standard-Cube-Map/pz.hdr",
                                  "../assets/Standard-Cube-Map/nz.hdr"};
   cubeMap = loadCubemap(faces);
+  setupFramebufferTexture();
 
   r.rod.particle[0] = &r.particle;
   r.rod.particle[1] = &b.particle;
@@ -504,11 +550,11 @@ int main(void) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   // glCheckError();
 
-  float scale = 100.0;
+  float scale = 150.0;
   float shininess = 72.0f;
   float baseWavelength = 32.0;
   float speed = 1.0;
-  float baseAmplitude = 0.89;
+  float baseAmplitude = 1.1;
   float steepness = 0.8;
   float windAngle = glm::radians(350.0);
   float freqRatio = 1.175;
@@ -520,7 +566,7 @@ int main(void) {
   glm::vec3 lightSpecular(1.0f, 0.859f, 0.584f);
 
   int numWaves = 16;
-  const int maxWaves = 32;
+  const int maxWaves = 64;
 
   std::mt19937 rng(34524);
   std::uniform_real_distribution<float> logDist(std::log(0.5), std::log(2.0f));
@@ -541,6 +587,9 @@ int main(void) {
     float currentFrame = glfwGetTime();
     deltaTime = currentFrame - lastFrame;
     lastFrame = currentFrame;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glEnable(GL_DEPTH_TEST);
 
     processInput(window);
 
@@ -685,8 +734,17 @@ int main(void) {
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDisable(GL_DEPTH_TEST);
+    glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    frameBufferShader.use();
+    frameBufferShader.setInt("screenTexture", 0);
+    glBindVertexArray(quadVAO);
+    glBindTexture(GL_TEXTURE_2D, fbColorBuffer);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+
     glfwSwapBuffers(window);
-    glfwSwapInterval(0);
     // glfwWaitEventsTimeout(1.0 / 60.0);
     glfwPollEvents();
   }

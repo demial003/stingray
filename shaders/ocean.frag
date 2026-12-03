@@ -52,12 +52,32 @@ uniform int numWaves;
 
 uniform Wave[MAX_WAVES] geometricWaves;
 
+float near = 0.1; 
+float far  = 100.0;
+
 struct waveData {
 	vec3 offset;
 	vec3 tilt;
 	vec3 binormal;
 	vec3 tangent;
 };
+
+float LinearizeDepth(float depth) 
+{
+    float z = depth * 2.0 - 1.0; 
+    return (2.0 * near * far) / (far + near - z * (far - near));	
+}
+
+vec3 applyFog(vec3 color, float distance, vec3 ro, vec3 rd){
+// 	float fogAmount = 1.0 - exp(-distance );
+// 	return mix(color, fogColor, fogAmount);
+ 	vec3 fogColor = vec3(0.831, 0.831, 0.733);
+	float a = 1.0;
+	float b = 0.1;
+    float fogAmount = (a/b) * exp(-ro.y*b) * (1.0-exp(-distance*rd.y*b))/rd.y;
+    return mix(color, fogColor, fogAmount );
+}
+
 
 waveData eulerWave(Wave wave, vec3 bPos){
  	float s = exp(sin(dot(wave.dir, bPos.xz) * wave.freq + uTime * wave.phaseOffset) - 1.0);
@@ -151,7 +171,10 @@ void main() {
 	vec3 result = mix(res.body, envMap, fresnel * fade) + res.specular;
 	// vec3 result = res.body + res.specular;
 
-	FragColor = vec4(result, 1.0);
+	 FragColor = vec4(result, 1.0);
+	 float depth = LinearizeDepth(gl_FragCoord.z) / far; // divide by far for demonstration
+	 FragColor.rgb = applyFog(FragColor.rgb, depth, viewPos, I);
+    // FragColor = vec4(vec3(depth), 1.0);
 	// FragColor.rgb = vec3(normal);
 
 }

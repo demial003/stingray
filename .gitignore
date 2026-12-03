@@ -5,4 +5,5 @@ build-rd/
 compile_commands.json
 .cache
 .DS_Store
+src/.DS_Store
 imgui.ini
