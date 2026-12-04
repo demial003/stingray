@@ -40,13 +40,16 @@ bool toggleCursor = false;
 
 float cylHeight = 5.0f;
 
+stingray::renderer::Mesh lightSphere;
+
 stingray::renderer::Mesh sphere;
 stingray::renderer::Mesh cylinder;
-stingray::renderer::Mesh lightSphere;
 stingray::renderer::Mesh grid;
+
 stingray::renderer::Mesh ocean;
 stingray::renderer::Mesh skybox;
 
+unsigned int uboMatrices;
 unsigned int rbo;
 unsigned int fbo;
 unsigned int quadVAO, quadVBO;
@@ -70,11 +73,7 @@ Rod r;
 const unsigned int SCR_WIDTH = 1600;
 const unsigned int SCR_HEIGHT = 900;
 
-unsigned int vertPosLoc = 0;
-unsigned int vertNormLoc = 1;
-unsigned int vertTexLoc = 2;
-
-stingray::renderer::Camera camera(glm::vec3(0.0f, 2.0f, 0.0f));
+stingray::renderer::Camera camera(glm::vec3(0.0f, -5.0f, 0.0f));
 
 float lastX = SCR_WIDTH / 2.0;
 float lastY = SCR_HEIGHT / 2.0;
@@ -338,20 +337,9 @@ void processInput(GLFWwindow *window) {
     camera.processKeyboard(DOWN, deltaTime);
   if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS)
     camera.processKeyboard(UP, deltaTime);
-
-  if (camera.position.y <= -3.0f) {
-    camera.position.y = -3.0f;
-  }
 }
 void renderScene(stingray::renderer::Shader &shader, int fbWidth,
                  int fbHeight) {
-  glm::mat4 view = camera.getViewMatrix();
-
-  glm::mat4 projection = glm::mat4(1.0f);
-  projection = glm::perspective((glm::radians(camera.zoom)),
-                                (float)fbWidth / (float)fbHeight, 0.1f, 100.0f);
-  shader.setMat4("view", view);
-  shader.setMat4("projection", projection);
 
   drawRod(r.particle.getPosition(), b.particle.getPosition(), shader);
   drawBob(b.particle.getPosition(), shader);
@@ -367,7 +355,7 @@ unsigned int loadCubemap(std::vector<std::string> faces) {
     unsigned char *data =
         stbi_load(faces[i].c_str(), &width, &height, &nrChannels, 0);
     if (data) {
-      glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB16F, width,
+      glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGBA16F, width,
                    height, 0, GL_RGB, GL_UNSIGNED_BYTE, data);
       stbi_image_free(data);
     } else {
@@ -427,6 +415,14 @@ int main(void) {
     glDebugMessageControl(GL_DONT_CARE, GL_DONT_CARE, GL_DONT_CARE, 0, nullptr,
                           GL_TRUE);
   }
+
+  glGenBuffers(1, &uboMatrices);
+  glBindBuffer(GL_UNIFORM_BUFFER, uboMatrices);
+  glBufferData(GL_UNIFORM_BUFFER, 2 * sizeof(glm::mat4), NULL, GL_STATIC_DRAW);
+  glBindBuffer(GL_UNIFORM_BUFFER, 0);
+  glBindBufferRange(GL_UNIFORM_BUFFER, 1, uboMatrices, 0,
+                    2 * sizeof(glm::mat4));
+  glCheckError();
 
   glGenFramebuffers(1, &fbo);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -497,7 +493,7 @@ int main(void) {
   cylinder.genCylinder(100, cylHeight);
   lightSphere.genSphere(10, 10);
   grid.genQuad(100, 100);
-  ocean.genQuad(1024, 1024);
+  ocean.genQuad(512, 512);
   skybox.genCube();
   // glCheckError();
 
@@ -563,9 +559,9 @@ int main(void) {
   glm::vec3 lightPos(78.0f, 15.0f, 64.0f);
   glm::vec3 lightAmbient(0.35f);
   glm::vec3 lightDiffuse(0.5f);
-  glm::vec3 lightSpecular(1.0f, 0.859f, 0.584f);
+  glm::vec3 lightSpecular(1.0f, 0.929, 0.884f);
 
-  int numWaves = 16;
+  int numWaves = 64;
   const int maxWaves = 64;
 
   std::mt19937 rng(34524);
@@ -582,6 +578,9 @@ int main(void) {
   for (auto &w : waves) {
     w.angleOffset = angleDist(rng);
   }
+
+  glm::mat4 view = glm::mat4(1.0f);
+  glm::mat4 projection = glm::mat4(1.0f);
 
   while (!glfwWindowShouldClose(window)) {
     float currentFrame = glfwGetTime();
@@ -628,16 +627,20 @@ int main(void) {
                       ImGuiColorEditFlags_Float);
     ImGui::End();
 
-    glm::mat4 view = camera.getViewMatrix();
-    glm::mat4 projection = glm::mat4(1.0f);
+    view = camera.getViewMatrix();
     projection =
         glm::perspective((glm::radians(camera.zoom)),
-                         (float)fbWidth / (float)fbHeight, 0.1f, 500.0f);
+                         (float)fbWidth / (float)fbHeight, 0.1f, 150.0f);
+    glBindBuffer(GL_UNIFORM_BUFFER, uboMatrices);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(glm::mat4),
+                    glm::value_ptr(projection));
+    glBufferSubData(GL_UNIFORM_BUFFER, sizeof(glm::mat4), sizeof(glm::mat4),
+                    glm::value_ptr(view));
+    glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    // glCheckError();
 
     // glBindVertexArray(gridVAO);
     // gridShader.use();
-    // gridShader.setMat4("view", view);
-    // gridShader.setMat4("projection", projection);
     // glm::mat4 gridModel = glm::mat4(1.0);
     // gridModel = glm::translate(gridModel, glm::vec3(0.0f, -3.0f, 0.0f));
     // gridModel = glm::scale(gridModel, glm::vec3(50.0f, 1.0f, 50.0f));
@@ -651,17 +654,13 @@ int main(void) {
     model = glm::translate(model, lightPos);
     model = glm::scale(model, glm::vec3(0.2f));
 
-    lightShader.setMat4("view", glm::mat4(glm::mat3(camera.getViewMatrix())));
-    lightShader.setMat4("projection", projection);
     lightShader.setMat4("model", model);
     lightSphere.Draw(lightShader);
 
-    float edgeLength = 2.0 * scale / (256.0 - 1.0);
+    float edgeLength = 2.0 * scale / (1024.0 - 1.0);
     oceanShader.use();
-    oceanShader.setMat4("view", view);
-    oceanShader.setMat4("projection", projection);
     glm::mat4 oceanModel = glm::mat4(1.0);
-    oceanModel = glm::translate(oceanModel, glm::vec3(0.0, -3.0, 0.0));
+    oceanModel = glm::translate(oceanModel, glm::vec3(0.0, -10.0, 0.0));
     oceanModel = glm::scale(oceanModel, glm::vec3(scale));
     oceanShader.setMat4("model", oceanModel);
     oceanShader.setVec3("material.diffuseColor",
@@ -678,7 +677,7 @@ int main(void) {
     oceanShader.setInt("numWaves", numWaves);
     oceanShader.setFloat("drag", 0.3f);
     oceanShader.setInt("maxWaves", maxWaves);
-    oceanShader.setFloat("k", 1.0);
+    oceanShader.setFloat("k", 2.0);
     // glCheckError();
 
     float freq = 2.0 * M_PI / baseWavelength;
@@ -702,8 +701,6 @@ int main(void) {
     ocean.Draw(oceanShader);
 
     shader.use();
-    shader.setMat4("view", view);
-    shader.setMat4("projection", projection);
     shader.setVec3("viewPos", camera.position);
     shader.setFloat("material.shininess", shininess);
 
@@ -711,7 +708,7 @@ int main(void) {
     shader.setVec3("dirLight.ambient", 0.05f, 0.05f, 0.05f);
     shader.setVec3("dirLight.diffuse", 0.5f, 0.5f, 0.5f);
     shader.setVec3("dirLight.specular", 1.0f, 1.0f, 1.0f);
-    //
+
     // glm::mat4 bagModel(1.0f);
     // bagModel = glm::translate(bagModel, glm::vec3(20.0f, 0.0f, 4.0f));
     // shader.setMat4("model", bagModel);
@@ -723,9 +720,6 @@ int main(void) {
 
     glDepthMask(GL_FALSE);
     skyboxShader.use();
-    glm::mat4 skyboxView = glm::mat4(glm::mat3(camera.getViewMatrix()));
-    skyboxShader.setMat4("view", skyboxView);
-    skyboxShader.setMat4("projection", projection);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
     skybox.Draw(skyboxShader);
@@ -745,6 +739,7 @@ int main(void) {
     glDrawArrays(GL_TRIANGLES, 0, 6);
 
     glfwSwapBuffers(window);
+    glfwSwapInterval(0);
     // glfwWaitEventsTimeout(1.0 / 60.0);
     glfwPollEvents();
   }

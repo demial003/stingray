@@ -53,7 +53,7 @@ uniform int numWaves;
 uniform Wave[MAX_WAVES] geometricWaves;
 
 float near = 0.1; 
-float far  = 100.0;
+float far  = 250.0;
 
 struct waveData {
 	vec3 offset;
@@ -69,34 +69,26 @@ float LinearizeDepth(float depth)
 }
 
 vec3 applyFog(vec3 color, float distance, vec3 ro, vec3 rd){
-// 	float fogAmount = 1.0 - exp(-distance );
-// 	return mix(color, fogColor, fogAmount);
- 	vec3 fogColor = vec3(0.831, 0.831, 0.733);
+ 	vec3 fogColor = vec3(0.506f, 0.533f, 0.498f);
 	float a = 1.0;
 	float b = 0.1;
     float fogAmount = (a/b) * exp(-ro.y*b) * (1.0-exp(-distance*rd.y*b))/rd.y;
     return mix(color, fogColor, fogAmount );
 }
 
-
 waveData eulerWave(Wave wave, vec3 bPos){
  	float s = exp(sin(dot(wave.dir, bPos.xz) * wave.freq + uTime * wave.phaseOffset) - 1.0);
  	float c = cos(dot(wave.dir, bPos.xz) * wave.freq + uTime * wave.phaseOffset);
  	float s2 = sin(dot(wave.dir, bPos.xz) * wave.freq + uTime * wave.phaseOffset);
 
- 	float wavelength = 2.0 * pi / wave.freq;
- 	float ratio = wavelength / edgeLength;
- 
-    float weight = smoothstep(2.0, 4.0, ratio);
-	wave.amp *= weight;
  
  	float q = steepness / (wave.freq * numWaves);
  
- 	float x = q * wave.dir.x * c * weight;
+ 	float x = q * wave.dir.x * c;
  	float y = wave.amp * s;
- 	float z = q * wave.dir.y * c * weight;
-float wa = wave.freq * wave.amp;
-	float wa2 = wave.freq * weight;
+ 	float z = q * wave.dir.y * c; 
+	float wa = wave.freq * wave.amp;
+	float wa2 = wave.freq;
 	vec3 offset = vec3(x, y, z);
 	vec3 binormal = vec3( -q * wa2 * pow(wave.dir.x, 2) * s2, wa * wave.dir.x * s * c, -q * wa2 * wave.dir.x * wave.dir.y * s2);
 	vec3 tangent = vec3(- q * wa2 * wave.dir.y * wave.dir.x * s2, wa * wave.dir.y * s * c,  -q * wa2 * pow(wave.dir.y , 2) * s2);

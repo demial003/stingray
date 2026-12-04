@@ -4,6 +4,12 @@ layout (location = 0) in vec3 aPos;
 layout (location = 1) in vec3 aNormal;
 layout (location = 2) in vec2 aTexCoord;
 
+layout (std140, binding = 1) uniform Matrices
+{
+	mat4 projection;
+	mat4 view;
+};
+
 out VS_OUT {
 	vec3 Normal;
 	vec3 Binormal;
@@ -18,8 +24,6 @@ const float pi = 3.14159265359;
 const int MAX_WAVES = 64;
 
 uniform mat4 model;
-uniform mat4 view;
-uniform mat4 projection;
 uniform float k;
 uniform float uTime;
 uniform float drag;
@@ -41,29 +45,22 @@ struct waveData {
 
 uniform float steepness;
 uniform int numWaves;
-
-uniform Wave[MAX_WAVES] geometricWaves;
-
+uniform Wave geometricWaves[MAX_WAVES];
 
 waveData eulerWave(Wave wave, vec3 bPos){
  	float s = exp(sin(dot(wave.dir, bPos.xz) * wave.freq + uTime * wave.phaseOffset) - 1.0);
  	float c = cos(dot(wave.dir, bPos.xz) * wave.freq + uTime * wave.phaseOffset);
  	float s2 = sin(dot(wave.dir, bPos.xz) * wave.freq + uTime * wave.phaseOffset);
 
- 	float wavelength = 2.0 * pi / wave.freq;
- 	float ratio = wavelength / edgeLength;
- 
-    float weight = smoothstep(2.0, 4.0, ratio);
-	wave.amp *= weight;
  
  	float q = steepness / (wave.freq * numWaves);
  
- 	float x = q * wave.dir.x * c * weight;
+ 	float x = q * wave.dir.x * c;
  	float y = wave.amp * s;
- 	float z = q * wave.dir.y * c * weight;
+ 	float z = q * wave.dir.y * c;
 
 	float wa = wave.freq * wave.amp;
-	float wa2 = wave.freq * weight;
+	float wa2 = wave.freq;
 	vec3 offset = vec3(x, y, z);
 	vec3 binormal = vec3( - q * wa2 * pow(wave.dir.x, 2) * s2, wa * wave.dir.x * s * c, -q * wa2 * wave.dir.x * wave.dir.y * s2);
 	vec3 tangent = vec3(- q * wa2 * wave.dir.y * wave.dir.x * s2, wa * wave.dir.y * s * c,  - q * wa2 * pow(wave.dir.y , 2) * s2);
@@ -71,23 +68,6 @@ waveData eulerWave(Wave wave, vec3 bPos){
  
 	return waveData(offset, vec3(shift, 0), binormal, tangent);
 }
-
-waveData geometricWave(Wave wave, vec3 bPos){
- 	float s = sin(dot(wave.dir, bPos.xz) * wave.freq + uTime * wave.phaseOffset);
- 	float c = cos(dot(wave.dir, bPos.xz) * wave.freq + uTime * wave.phaseOffset);
- 
- 	float q = steepness / (wave.freq * wave.amp * numWaves);
- 
- 	float x = q * wave.amp * wave.dir.x * c;
- 	float y = wave.amp * s;
- 	float z = q * wave.amp * wave.dir.y * c;
-
-	float wa = wave.freq * wave.amp;
-	vec3 offset = vec3(x, y, z);
-	vec3 tilt = vec3(wave.dir.x * wa * c, q * wa * s ,wave.dir.y * wa * c);
- 
-	return waveData(offset, tilt, vec3(0), vec3(0));
- }
 
 void main(){
  	vec3 bPos = vec3(model * vec4(aPos, 1.0));
