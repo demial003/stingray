@@ -565,7 +565,7 @@ int main(void) {
 
   std::mt19937 rng(34524);
   std::uniform_real_distribution<float> logDist(std::log(0.5), std::log(2.0f));
-  std::uniform_real_distribution<float> angleDist(0.0f, 0.75f * 3.14159f);
+  std::uniform_real_distribution<float> angleDist(0.0f, 0.65 * 3.14159f);
 
   struct WaveCpu {
     float lenRatio;
