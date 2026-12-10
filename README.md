@@ -5,5 +5,5 @@ A from scratch C++/OpenGL physics and graphics engine.
 ![pendulum](demos/pendulum.gif)
 
 ## ocean - wip
-![ocean](demos/ocean-demo.gif)
+![ocean](demos/oceanv0.4-demo.gif)
 
