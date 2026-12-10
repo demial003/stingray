@@ -458,7 +458,6 @@ int main(void) {
   glEnable(GL_DEPTH_TEST);
   glDepthFunc(GL_LEQUAL);
   glEnable(GL_CULL_FACE);
-  glDisable(GL_CULL_FACE);
   // glCheckError();
 
 #if __APPLE__
@@ -552,13 +551,13 @@ int main(void) {
   float speed = 1.0;
   float baseAmplitude = 1.1;
   float steepness = 0.8;
-  float windAngle = glm::radians(350.0);
+  float windAngle = glm::radians(150.0);
   float freqRatio = 1.175;
   float ampRatio = 0.83;
 
   glm::vec3 lightPos(78.0f, 15.0f, 64.0f);
-  glm::vec3 lightAmbient(0.35f);
-  glm::vec3 lightDiffuse(0.5f);
+  glm::vec3 lightAmbient(0.0f, 0.075f, 0.15f);
+  glm::vec3 lightDiffuse(0.0f, 0.075f, 0.15f);
   glm::vec3 lightSpecular(1.0f, 0.929, 0.884f);
 
   int numWaves = 64;
@@ -609,7 +608,7 @@ int main(void) {
     ImGui::SliderFloat("scale", &scale, 1.0f, 500.0f, "%.2f");
     ImGui::SliderFloat("wavelength", &baseWavelength, 0.0f, 50.0f, "%.2f");
     ImGui::SliderFloat("amplitude", &baseAmplitude, 0.0f, 10.0f, "%.4f");
-    ImGui::SliderFloat("speed", &speed, 1.0f, 3.0f, "%.2f");
+    ImGui::SliderFloat("speed", &speed, 0.0f, 3.0f, "%.3f");
     ImGui::SliderAngle("wind angle", &windAngle, 0.0f, 360.0f);
     ImGui::SliderFloat("steepness", &steepness, 0.0f, 1.0f, "%.4f");
     ImGui::SliderInt("numWaves", &numWaves, 0, maxWaves, "%d");

@@ -38,9 +38,6 @@ void main()
     
      // FragColor = vec4(col, 1.0);
 	FragColor = texture(screenTexture, TexCoords);
-	float gamma = 1;
-// 	if(gl_FragCoord.x > 800){
-// 		gamma = 2.2;
-// 	}
+	float gamma = 2.0;
     FragColor.rgb = pow(FragColor.rgb, vec3(1.0/gamma));
 }
