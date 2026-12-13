@@ -73,7 +73,7 @@ Rod r;
 const unsigned int SCR_WIDTH = 1600;
 const unsigned int SCR_HEIGHT = 900;
 
-stingray::renderer::Camera camera(glm::vec3(0.0f, -5.0f, 0.0f));
+stingray::renderer::Camera camera(glm::vec3(5.0f, 5.0f, 0.0f));
 
 float lastX = SCR_WIDTH / 2.0;
 float lastY = SCR_HEIGHT / 2.0;
@@ -345,7 +345,7 @@ void renderScene(stingray::renderer::Shader &shader, int fbWidth,
   drawBob(b.particle.getPosition(), shader);
 }
 
-unsigned int loadCubemap(std::vector<std::string> faces) {
+unsigned int loadCubemap(std::vector<std::string> &faces) {
   unsigned int textureID;
   glGenTextures(1, &textureID);
   glBindTexture(GL_TEXTURE_CUBE_MAP, textureID);
@@ -430,7 +430,7 @@ int main(void) {
   glGenTextures(1, &fbColorBuffer);
   glBindTexture(GL_TEXTURE_2D, fbColorBuffer);
 
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, fbWidth, fbHeight, 0, GL_RGB,
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, fbWidth, fbHeight, 0, GL_RGB,
                GL_UNSIGNED_BYTE, NULL);
 
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -591,6 +591,8 @@ int main(void) {
 
     processInput(window);
 
+    // TODO fix physics when camera moves the pendulum follows
+
     b.particle.setAcceleration(GRAVITY);
     world.startFrame();
     world.runPhysics(1.0 / 60.0);
@@ -601,8 +603,6 @@ int main(void) {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
-
-    ImGui::Text("%.1f FPS (%.2f ms)", io.Framerate, 1000.0f / io.Framerate);
 
     ImGui::Begin("geometry params");
     ImGui::SliderFloat("scale", &scale, 1.0f, 500.0f, "%.2f");
@@ -639,12 +639,12 @@ int main(void) {
     // glCheckError();
 
     // glBindVertexArray(gridVAO);
-    // gridShader.use();
-    // glm::mat4 gridModel = glm::mat4(1.0);
-    // gridModel = glm::translate(gridModel, glm::vec3(0.0f, -3.0f, 0.0f));
-    // gridModel = glm::scale(gridModel, glm::vec3(50.0f, 1.0f, 50.0f));
-    // gridShader.setMat4("model", gridModel);
-    // grid.Draw(gridShader);
+    gridShader.use();
+    glm::mat4 gridModel = glm::mat4(1.0);
+    gridModel = glm::translate(gridModel, glm::vec3(0.0f, -3.0f, 0.0f));
+    gridModel = glm::scale(gridModel, glm::vec3(50.0f, 1.0f, 50.0f));
+    gridShader.setMat4("model", gridModel);
+    grid.Draw(gridShader);
     // glDrawArrays(GL_TRIANGLES, 0, 6);
 
     lightShader.use();
@@ -697,12 +697,14 @@ int main(void) {
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
-    ocean.Draw(oceanShader);
+    // ocean.Draw(oceanShader);
 
     shader.use();
     shader.setVec3("viewPos", camera.position);
     shader.setFloat("material.shininess", shininess);
-
+    shader.setVec3("albedo", 0.5f, 0.0f, 0.0f);
+    shader.setFloat("ao", 1.0f);
+    shader.setFloat("roughness", 0.28f);
     shader.setVec3("dirLight.direction", -lightPos);
     shader.setVec3("dirLight.ambient", 0.05f, 0.05f, 0.05f);
     shader.setVec3("dirLight.diffuse", 0.5f, 0.5f, 0.5f);
@@ -711,17 +713,17 @@ int main(void) {
     // glm::mat4 bagModel(1.0f);
     // bagModel = glm::translate(bagModel, glm::vec3(20.0f, 0.0f, 4.0f));
     // shader.setMat4("model", bagModel);
-    // shader.setVec3("material.diffuseColor", glm::vec3(0.8f, 0.5f, 0.2f));
+    shader.setVec3("material.diffuseColor", glm::vec3(0.8f, 0.5f, 0.2f));
     // bag.Draw(shader);
 
-    // shader.setVec3("material.diffuseColor", glm::vec3(1.0f));
-    // renderScene(shader, fbWidth, fbHeight);
+    shader.setVec3("material.diffuseColor", glm::vec3(1.0f));
+    renderScene(shader, fbWidth, fbHeight);
 
     glDepthMask(GL_FALSE);
     skyboxShader.use();
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
-    skybox.Draw(skyboxShader);
+    // skybox.Draw(skyboxShader);
     glDepthMask(GL_TRUE);
 
     ImGui::Render();
@@ -739,7 +741,7 @@ int main(void) {
 
     glfwSwapBuffers(window);
     glfwSwapInterval(0);
-    // glfwWaitEventsTimeout(1.0 / 60.0);
+    glfwWaitEventsTimeout(1.0 / 60.0);
     glfwPollEvents();
   }
 
