@@ -2,7 +2,7 @@
 out vec4 FragColor;
 
 const int MAX_WAVES = 64;
-const float pi = 3.14159265359;
+const float PI = 3.14159265359;
 
 struct Material {
   vec3 diffuseColor;
@@ -40,12 +40,17 @@ in VS_OUT {
 
 
 uniform DirLight dirLight;
-uniform float k;
-uniform float uTime;
-uniform float drag;
+uniform samplerCube irradianceMap;
 uniform samplerCube skybox;
 uniform Material material;
 uniform vec3 viewPos;
+uniform vec3 albedo;
+uniform float k;
+uniform float metallic;
+uniform float roughness;
+uniform float ao;
+uniform float uTime;
+uniform float drag;
 uniform float steepness;
 uniform float edgeLength;
 uniform int numWaves;
@@ -53,7 +58,7 @@ uniform int numWaves;
 uniform Wave[MAX_WAVES] geometricWaves;
 
 float near = 0.1; 
-float far  = 250.0;
+float far  = 170.0;
 
 struct waveData {
 	vec3 offset;
@@ -70,7 +75,7 @@ float LinearizeDepth(float depth)
 
 vec3 applyFog(vec3 color, float distance, vec3 ro, vec3 rd){
  	vec3 fogColor = vec3(0.506f, 0.533f, 0.498f);
-	float a = 1.0;
+	float a = 0.005;
 	float b = 0.1;
     float fogAmount = (a/b) * exp(-ro.y*b) * (1.0-exp(-distance*rd.y*b))/rd.y;
     return mix(color, fogColor, fogAmount );
@@ -131,8 +136,65 @@ Color CalcDirLight(DirLight light, vec3 normal, vec3 viewDir) {
   return res;
 }
 
-void main() {
+vec3 schlickFresnel(float cosTheta, vec3 F0){
+	return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
 
+vec3 schlickFresnelRoughness(float cosTheta, vec3 F0, float roughness)
+{
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+float DistributionGGX(vec3 N, vec3 H, float roughness)
+{
+    float a      = roughness*roughness;
+    float a2     = a*a;
+    float NdotH  = max(dot(N, H), 0.0);
+    float NdotH2 = NdotH*NdotH;
+	
+    float num   = a2;
+    float denom = (NdotH2 * (a2 - 1.0) + 1.0);
+    denom = PI * denom * denom;
+	
+    return num / denom;
+}
+
+float GeometrySchlickGGX(float NdotV, float roughness)
+{
+    float r = (roughness + 1.0);
+    float k = (r*r) / 8.0;
+
+    float num   = NdotV;
+    float denom = NdotV * (1.0 - k) + k;
+	
+    return num / denom;
+}
+
+float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
+{
+    float NdotV = max(dot(N, V), 0.0);
+    float NdotL = max(dot(N, L), 0.0);
+    float ggx2  = GeometrySchlickGGX(NdotV, roughness);
+    float ggx1  = GeometrySchlickGGX(NdotL, roughness);
+	
+    return ggx1 * ggx2;
+}
+
+vec3 calcIBL(vec3 N, vec3 V) {
+    vec3 F0 = vec3(0.02); // water
+    float NdotV = max(dot(N, V), 0.0);
+    vec3 F = schlickFresnelRoughness(NdotV, F0, roughness);
+
+    vec3 diffuse = texture(irradianceMap, N).rgb * albedo;
+
+    vec3 R = reflect(-V, N);
+    R.y = max(R.y, 0.0);
+    vec3 specular = texture(skybox, normalize(R)).rgb;
+
+    return ((1.0 - F) * diffuse + F * specular) * ao;
+}
+
+void main() {
 	vec2 tiltSum = vec2(0);
 	vec3 normal = vec3(0);
 	vec3 binormalSum = vec3(0);
@@ -159,12 +221,14 @@ void main() {
 
 	float fade = smoothstep(-0.3, 0.0, R.y);
 
-	Color res = CalcDirLight(dirLight, normal, viewDir);
-	vec3 result = mix(res.body, envMap, fresnel * fade) + res.specular;
+	 Color res = CalcDirLight(dirLight, normal, viewDir);
+//	 vec3 result = mix(res.body, envMap, fresnel * fade) + res.specular;
 	// vec3 result = res.body + res.specular;
+	//  vec3 result = calcDirLightPBR(normal, dirLight, viewDir);
+	 vec3 result = calcIBL(normal, viewDir);
 
 	 FragColor = vec4(result, 1.0);
-	 float depth = LinearizeDepth(gl_FragCoord.z) / far; // divide by far for demonstration
+	 float depth = length(fs_in.FragPos - viewPos);
 	 FragColor.rgb = applyFog(FragColor.rgb, depth, viewPos, I);
     // FragColor = vec4(vec3(depth), 1.0);
 	// FragColor.rgb = vec3(normal);

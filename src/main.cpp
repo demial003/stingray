@@ -33,7 +33,7 @@ extern "C" const char *__lsan_default_suppressions() {
          "leak:libglfw\n";
 }
 
-float initialTheta = glm::radians(100.0f);
+float initialTheta = glm::radians(0.0f);
 
 bool showWireframe = false;
 bool toggleCursor = false;
@@ -73,7 +73,7 @@ Rod r;
 const unsigned int SCR_WIDTH = 1600;
 const unsigned int SCR_HEIGHT = 900;
 
-stingray::renderer::Camera camera(glm::vec3(5.0f, 5.0f, 0.0f));
+stingray::renderer::Camera camera(glm::vec3(5.0f, -5.0f, 0.0f));
 
 float lastX = SCR_WIDTH / 2.0;
 float lastY = SCR_HEIGHT / 2.0;
@@ -84,6 +84,7 @@ float lastFrame = 0.0f;
 
 unsigned int whiteTex;
 unsigned int cubeMap;
+unsigned int irradianceMap;
 
 void drawBob(stingray::physics::Vec3 position,
              stingray::renderer::Shader &shader) {
@@ -453,6 +454,18 @@ int main(void) {
               << std::endl;
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
+  glGenTextures(1, &irradianceMap);
+  glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
+  for (unsigned int i = 0; i < 6; ++i) {
+    glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB16F, 32, 32, 0,
+                 GL_RGB, GL_FLOAT, nullptr);
+  }
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
   glViewport(0, 0, fbWidth, fbHeight);
   glCullFace(GL_BACK);
   glEnable(GL_DEPTH_TEST);
@@ -469,7 +482,7 @@ int main(void) {
                                         "../shaders-mac/grid.frag");
   stingray::renderer::Shader oceanShader("../shaders-mac/ocean.vert",
                                          "../shaders-mac/ocean.frag");
-  stingray::renderer::Shader skyboxShader("../shaders-mac/skybox.vert",
+  stingray::renderer::Shader skyboxShader("../shaders-mac/cubemap.vert",
                                           "../shaders-mac/skybox.frag");
 #else
   stingray::renderer::Shader shader("../shaders/shader.vert",
@@ -480,8 +493,10 @@ int main(void) {
                                         "../shaders/grid.frag");
   stingray::renderer::Shader oceanShader("../shaders/ocean.vert",
                                          "../shaders/ocean.frag");
-  stingray::renderer::Shader skyboxShader("../shaders/skybox.vert",
+  stingray::renderer::Shader skyboxShader("../shaders/cubemap.vert",
                                           "../shaders/skybox.frag");
+  stingray::renderer::Shader irradianceShader("../shaders/cubemap.vert",
+                                              "../shaders/irradiance.frag");
   stingray::renderer::Shader frameBufferShader("../shaders/framebuffer.vert",
                                                "../shaders/framebuffer.frag");
 #endif
@@ -503,6 +518,8 @@ int main(void) {
                                  "../assets/Standard-Cube-Map/pz.hdr",
                                  "../assets/Standard-Cube-Map/nz.hdr"};
   cubeMap = loadCubemap(faces);
+  irradianceShader.use();
+  irradianceShader.setInt("envMap", cubeMap);
   setupFramebufferTexture();
 
   r.rod.particle[0] = &r.particle;
@@ -545,7 +562,7 @@ int main(void) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   // glCheckError();
 
-  float scale = 150.0;
+  float scale = 170.0;
   float shininess = 72.0f;
   float baseWavelength = 32.0;
   float speed = 1.0;
@@ -604,6 +621,10 @@ int main(void) {
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 
+    ImGuiIO &io = ImGui::GetIO();
+    ImGui::Text("FPS: %.1f (%.3f ms/frame)", io.Framerate,
+                1000.0f / io.Framerate);
+
     ImGui::Begin("geometry params");
     ImGui::SliderFloat("scale", &scale, 1.0f, 500.0f, "%.2f");
     ImGui::SliderFloat("wavelength", &baseWavelength, 0.0f, 50.0f, "%.2f");
@@ -629,7 +650,7 @@ int main(void) {
     view = camera.getViewMatrix();
     projection =
         glm::perspective((glm::radians(camera.zoom)),
-                         (float)fbWidth / (float)fbHeight, 0.1f, 150.0f);
+                         (float)fbWidth / (float)fbHeight, 0.1f, 180.0f);
     glBindBuffer(GL_UNIFORM_BUFFER, uboMatrices);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(glm::mat4),
                     glm::value_ptr(projection));
@@ -639,12 +660,12 @@ int main(void) {
     // glCheckError();
 
     // glBindVertexArray(gridVAO);
-    gridShader.use();
-    glm::mat4 gridModel = glm::mat4(1.0);
-    gridModel = glm::translate(gridModel, glm::vec3(0.0f, -3.0f, 0.0f));
-    gridModel = glm::scale(gridModel, glm::vec3(50.0f, 1.0f, 50.0f));
-    gridShader.setMat4("model", gridModel);
-    grid.Draw(gridShader);
+    // gridShader.use();
+    // glm::mat4 gridModel = glm::mat4(1.0);
+    // gridModel = glm::translate(gridModel, glm::vec3(0.0f, -3.0f, 0.0f));
+    // gridModel = glm::scale(gridModel, glm::vec3(50.0f, 1.0f, 50.0f));
+    // gridShader.setMat4("model", gridModel);
+    // grid.Draw(gridShader);
     // glDrawArrays(GL_TRIANGLES, 0, 6);
 
     lightShader.use();
@@ -677,6 +698,9 @@ int main(void) {
     oceanShader.setFloat("drag", 0.3f);
     oceanShader.setInt("maxWaves", maxWaves);
     oceanShader.setFloat("k", 2.0);
+    shader.setVec3("albedo", lightAmbient + lightDiffuse);
+    shader.setFloat("ao", 1.0f);
+    shader.setFloat("roughness", 0.28f);
     // glCheckError();
 
     float freq = 2.0 * M_PI / baseWavelength;
@@ -697,7 +721,9 @@ int main(void) {
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
-    // ocean.Draw(oceanShader);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
+    ocean.Draw(oceanShader);
 
     shader.use();
     shader.setVec3("viewPos", camera.position);
@@ -713,17 +739,18 @@ int main(void) {
     // glm::mat4 bagModel(1.0f);
     // bagModel = glm::translate(bagModel, glm::vec3(20.0f, 0.0f, 4.0f));
     // shader.setMat4("model", bagModel);
-    shader.setVec3("material.diffuseColor", glm::vec3(0.8f, 0.5f, 0.2f));
+    // shader.setVec3("material.diffuseColor", glm::vec3(0.8f, 0.5f, 0.2f));
     // bag.Draw(shader);
 
-    shader.setVec3("material.diffuseColor", glm::vec3(1.0f));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
     renderScene(shader, fbWidth, fbHeight);
 
     glDepthMask(GL_FALSE);
     skyboxShader.use();
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
-    // skybox.Draw(skyboxShader);
+    skybox.Draw(skyboxShader);
     glDepthMask(GL_TRUE);
 
     ImGui::Render();

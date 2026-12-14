@@ -21,7 +21,7 @@ in vec3 FragPos;
 in vec3 Normal;
 in vec2 TexCoords;
 
-uniform samplerCube skybox;
+uniform samplerCube irradianceMap;
 
 uniform DirLight dirLight;
 uniform Material material;
@@ -55,6 +55,10 @@ vec3 schlickFresnel(float cosTheta, vec3 F0){
 	return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+vec3 schlickFresnelRoughness(float cosTheta, vec3 F0, float roughness)
+{
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
 
 float DistributionGGX(vec3 N, vec3 H, float roughness)
 {
@@ -100,24 +104,30 @@ vec3 calcDirLightPBR(vec3 normal, DirLight light,vec3 viewDir){
   F0 = mix(F0, albedo, metallic);
 
   vec3 halfDir = normalize(lightDir + viewDir);
+  float NdotV = max(dot(normal, viewDir), 0.0);
+  float NdotL = max(dot(normal, lightDir), 0.0);
   
-  vec3 F = schlickFresnel(max(dot(halfDir,viewDir), 0.0), F0);
+
   float NDF = DistributionGGX(normal, halfDir, roughness);       
   float G   = GeometrySmith(normal, viewDir, lightDir, roughness);
+  vec3 diffuseFresnel = schlickFresnelRoughness(NdotV, F0, roughness);
+  vec3 ambientFresnel = schlickFresnelRoughness(NdotV, F0, roughness);
 
-  vec3 numerator    = NDF * G * F;
+  vec3 numerator    = NDF * G * ambientFresnel;
   float denominator = 4.0 * max(dot(normal, viewDir), 0.0) * max(dot(normal, lightDir), 0.0)  + 0.0001;
 
   vec3 specular  = numerator / denominator;
-  vec3 kS = F;
-  vec3 kD = vec3(1.0) - kS;
-  kD = vec3(0);
-  
-  kD *= 1.0 - metallic;
-  float NdotL = max(dot(normal, lightDir), 0.0);        
-  vec3 Lo = (kD * albedo / PI + specular) * radiance * NdotL;
+  vec3 kSdiffuse = diffuseFresnel;
+  vec3 kDdiffuse = vec3(1.0) - kSdiffuse * 1.0 - metallic;
 
-  vec3 ambient = vec3(0.15) * albedo * ao;
+  vec3 kSambient = ambientFresnel;
+  vec3 kDambient = vec3(1.0) - kSambient * 1.0 - metallic;
+  vec3 irradiance = texture(irradianceMap, normal).rgb;
+  vec3 diffuse = irradiance * albedo;
+  vec3 ambient = (kDambient * diffuse) * ao;
+
+  vec3 Lo = (kDambient * albedo / PI + specular) * radiance * NdotL;
+
   vec3 result   = ambient + Lo;
   result = result / (result + vec3(1.0));
   return result;
