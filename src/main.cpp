@@ -85,6 +85,7 @@ float lastFrame = 0.0f;
 unsigned int whiteTex;
 unsigned int cubeMap;
 unsigned int irradianceMap;
+unsigned int prefilterMap;
 
 void drawBob(stingray::physics::Vec3 position,
              stingray::renderer::Shader &shader) {
@@ -353,11 +354,10 @@ unsigned int loadCubemap(std::vector<std::string> &faces) {
 
   int width, height, nrChannels;
   for (unsigned int i = 0; i < faces.size(); i++) {
-    unsigned char *data =
-        stbi_load(faces[i].c_str(), &width, &height, &nrChannels, 0);
+    float *data = stbi_loadf(faces[i].c_str(), &width, &height, &nrChannels, 0);
     if (data) {
-      glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGBA16F, width,
-                   height, 0, GL_RGB, GL_UNSIGNED_BYTE, data);
+      glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB16F, width,
+                   height, 0, GL_RGB, GL_FLOAT, data);
       stbi_image_free(data);
     } else {
       std::cout << "Cubemap tex failed to load at path: " << faces[i]
@@ -466,6 +466,21 @@ int main(void) {
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
+  glGenTextures(1, &prefilterMap);
+  glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
+  for (unsigned int i = 0; i < 6; ++i) {
+    glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB16F, 128, 128, 0,
+                 GL_RGB, GL_FLOAT, nullptr);
+  }
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
+                  GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+  glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+
   glViewport(0, 0, fbWidth, fbHeight);
   glCullFace(GL_BACK);
   glEnable(GL_DEPTH_TEST);
@@ -497,6 +512,8 @@ int main(void) {
                                           "../shaders/skybox.frag");
   stingray::renderer::Shader irradianceShader("../shaders/cubemap.vert",
                                               "../shaders/irradiance.frag");
+  stingray::renderer::Shader prefilterShader("../shaders/cubemap.vert",
+                                             "../shaders/prefilter.frag");
   stingray::renderer::Shader frameBufferShader("../shaders/framebuffer.vert",
                                                "../shaders/framebuffer.frag");
 #endif
@@ -518,8 +535,78 @@ int main(void) {
                                  "../assets/Standard-Cube-Map/pz.hdr",
                                  "../assets/Standard-Cube-Map/nz.hdr"};
   cubeMap = loadCubemap(faces);
+
   irradianceShader.use();
   irradianceShader.setInt("envMap", cubeMap);
+
+  prefilterShader.use();
+  prefilterShader.setInt("envMap", cubeMap);
+  prefilterShader.setFloat("roughness", 0.28);
+
+  glm::mat4 captureProj =
+      glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
+  glm::vec3 o(0.0f);
+  glm::mat4 captureViews[] = {
+      glm::lookAt(o, glm::vec3(1, 0, 0), glm::vec3(0, -1, 0)),
+      glm::lookAt(o, glm::vec3(-1, 0, 0), glm::vec3(0, -1, 0)),
+      glm::lookAt(o, glm::vec3(0, 1, 0), glm::vec3(0, 0, 1)),
+      glm::lookAt(o, glm::vec3(0, -1, 0), glm::vec3(0, 0, -1)),
+      glm::lookAt(o, glm::vec3(0, 0, 1), glm::vec3(0, -1, 0)),
+      glm::lookAt(o, glm::vec3(0, 0, -1), glm::vec3(0, -1, 0))};
+
+  unsigned int captureFBO;
+  glGenFramebuffers(1, &captureFBO);
+  glBindFramebuffer(GL_FRAMEBUFFER, captureFBO);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+
+  prefilterShader.use();
+  prefilterShader.setInt("environmentMap", 0);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
+
+  glBindBuffer(GL_UNIFORM_BUFFER, uboMatrices);
+  glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(glm::mat4),
+                  glm::value_ptr(captureProj));
+
+  const int mipLevels = 5;
+  for (int mip = 0; mip < mipLevels; ++mip) {
+    int size = 128 >> mip;
+    glViewport(0, 0, size, size);
+    prefilterShader.setFloat("roughness", mip / float(mipLevels - 1));
+
+    for (int i = 0; i < 6; ++i) {
+      glBufferSubData(GL_UNIFORM_BUFFER, sizeof(glm::mat4), sizeof(glm::mat4),
+                      glm::value_ptr(captureViews[i]));
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                             GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, prefilterMap,
+                             mip);
+      skybox.Draw(prefilterShader);
+    }
+  }
+  irradianceShader.use();
+  irradianceShader.setInt("envMap", 0);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
+  glViewport(0, 0, 32, 32);
+
+  for (int i = 0; i < 6; ++i) {
+    glBufferSubData(GL_UNIFORM_BUFFER, sizeof(glm::mat4), sizeof(glm::mat4),
+                    glm::value_ptr(captureViews[i]));
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, irradianceMap,
+                           0);
+    skybox.Draw(irradianceShader);
+  }
+
+  glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, mipLevels - 1);
+
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glEnable(GL_CULL_FACE);
+  glViewport(0, 0, fbWidth, fbHeight);
+
   setupFramebufferTexture();
 
   r.rod.particle[0] = &r.particle;
@@ -748,8 +835,10 @@ int main(void) {
 
     glDepthMask(GL_FALSE);
     skyboxShader.use();
+    // glActiveTexture(GL_TEXTURE0);
+    // glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
     skybox.Draw(skyboxShader);
     glDepthMask(GL_TRUE);
 
