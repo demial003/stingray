@@ -33,7 +33,7 @@ extern "C" const char *__lsan_default_suppressions() {
          "leak:libglfw\n";
 }
 
-float initialTheta = glm::radians(0.0f);
+float initialTheta = glm::radians(100.0f);
 
 bool showWireframe = false;
 bool toggleCursor = false;
@@ -862,13 +862,13 @@ int main(void) {
     // shader.setVec3("material.diffuseColor", glm::vec3(0.8f, 0.5f, 0.2f));
     // bag.Draw(shader);
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, brdfLUTTexture);
-    renderScene(shader, fbWidth, fbHeight);
+    // glActiveTexture(GL_TEXTURE0);
+    // glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
+    // glActiveTexture(GL_TEXTURE1);
+    // glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
+    // glActiveTexture(GL_TEXTURE2);
+    // glBindTexture(GL_TEXTURE_2D, brdfLUTTexture);
+    // renderScene(shader, fbWidth, fbHeight);
 
     glDepthMask(GL_FALSE);
     skyboxShader.use();
@@ -895,7 +895,7 @@ int main(void) {
     glfwSwapInterval(0);
 
     // TODO: Fix timestep | fix your timestep article
-    glfwWaitEventsTimeout(1.0 / 60.0);
+    // glfwWaitEventsTimeout(1.0 / 60.0);
     glfwPollEvents();
   }
 
