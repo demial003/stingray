@@ -42,6 +42,8 @@ in VS_OUT {
 uniform DirLight dirLight;
 uniform samplerCube irradianceMap;
 uniform samplerCube skybox;
+uniform samplerCube prefilterMap;
+uniform sampler2D brdfLUT;
 uniform Material material;
 uniform vec3 viewPos;
 uniform vec3 albedo;
@@ -167,17 +169,24 @@ float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
 }
 
 vec3 calcIBL(vec3 N, vec3 V) {
+    vec3 R = reflect(-V, N);
     vec3 F0 = vec3(0.02); // water
+
     float NdotV = max(dot(N, V), 0.0);
     vec3 F = schlickFresnelRoughness(NdotV, F0, roughness);
 
+	vec3 kS = F;
+    vec3 kD = 1.0 - kS;
+
     vec3 diffuse = texture(irradianceMap, N).rgb * albedo;
 
-    vec3 R = reflect(-V, N);
-    R.y = max(R.y, 0.0);
-    vec3 specular = texture(skybox, normalize(R)).rgb;
+	const float MAX_REFLECTION_LOD = 4.0;
+    vec3 prefilteredColor = textureLod(prefilterMap, R,  roughness * MAX_REFLECTION_LOD).rgb;    
+    vec2 brdf  = texture(brdfLUT, vec2(max(dot(N, V), 0.0), roughness)).rg;
+    vec3 specular = prefilteredColor * (F * brdf.x + brdf.y);
 
-    return ((1.0 - F) * diffuse + F * specular) * ao;
+	return (kD * diffuse + specular) * ao;
+
 }
 
 void main() {
@@ -196,6 +205,7 @@ void main() {
 	tangentSum.z += 1;
 	binormalSum.x += 1;
 	normal = normalize(cross(tangentSum, binormalSum));
+
 	float ratio = 1.00 / 1.33;
 	vec3 I = normalize(fs_in.FragPos - viewPos);
     vec3 R = reflect(I, normalize(normal));
@@ -210,13 +220,9 @@ void main() {
 	 Color res = CalcDirLight(dirLight, normal, viewDir);
 //	 vec3 result = mix(res.body, envMap, fresnel * fade) + res.specular;
 	// vec3 result = res.body + res.specular;
-	//  vec3 result = calcDirLightPBR(normal, dirLight, viewDir);
 	 vec3 result = calcIBL(normal, viewDir);
 
 	 FragColor = vec4(result, 1.0);
 	 float depth = length(fs_in.FragPos - viewPos);
-	 FragColor.rgb = applyFog(FragColor.rgb, depth, viewPos, I);
-    // FragColor = vec4(vec3(depth), 1.0);
-	// FragColor.rgb = vec3(normal);
 
 }

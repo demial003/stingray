@@ -85,6 +85,7 @@ float lastFrame = 0.0f;
 unsigned int whiteTex;
 unsigned int cubeMap;
 unsigned int irradianceMap;
+unsigned int brdfLUTTexture;
 unsigned int prefilterMap;
 
 void drawBob(stingray::physics::Vec3 position,
@@ -97,7 +98,6 @@ void drawBob(stingray::physics::Vec3 position,
 
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, whiteTex);
-  shader.setInt("material.texture_diffuse1", 0);
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D, whiteTex);
 
@@ -123,10 +123,8 @@ void drawRod(stingray::physics::Vec3 rPos, stingray::physics::Vec3 bPos,
 
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, whiteTex);
-  shader.setInt("material.texture_diffuse1", 0);
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D, whiteTex);
-  shader.setInt("material.texture_specular1", 1);
 
   shader.setMat4("model", model);
   cylinder.Draw(shader);
@@ -370,6 +368,9 @@ unsigned int loadCubemap(std::vector<std::string> &faces) {
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
+                  GL_LINEAR_MIPMAP_LINEAR);
+  glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
 
   return textureID;
 }
@@ -478,8 +479,16 @@ int main(void) {
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
                   GL_LINEAR_MIPMAP_LINEAR);
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
   glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+
+  glGenTextures(1, &brdfLUTTexture);
+
+  glBindTexture(GL_TEXTURE_2D, brdfLUTTexture);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, 512, 512, 0, GL_RG, GL_FLOAT, 0);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
   glViewport(0, 0, fbWidth, fbHeight);
   glCullFace(GL_BACK);
@@ -514,6 +523,8 @@ int main(void) {
                                               "../shaders/irradiance.frag");
   stingray::renderer::Shader prefilterShader("../shaders/cubemap.vert",
                                              "../shaders/prefilter.frag");
+  stingray::renderer::Shader brdfShader("../shaders/framebuffer.vert",
+                                        "../shaders/brdfShader.frag");
   stingray::renderer::Shader frameBufferShader("../shaders/framebuffer.vert",
                                                "../shaders/framebuffer.frag");
 #endif
@@ -537,10 +548,10 @@ int main(void) {
   cubeMap = loadCubemap(faces);
 
   irradianceShader.use();
-  irradianceShader.setInt("envMap", cubeMap);
+  irradianceShader.setInt("envMap", 0);
 
   prefilterShader.use();
-  prefilterShader.setInt("envMap", cubeMap);
+  prefilterShader.setInt("envMap", 0);
   prefilterShader.setFloat("roughness", 0.28);
 
   glm::mat4 captureProj =
@@ -574,7 +585,9 @@ int main(void) {
   for (int mip = 0; mip < mipLevels; ++mip) {
     int size = 128 >> mip;
     glViewport(0, 0, size, size);
-    prefilterShader.setFloat("roughness", mip / float(mipLevels - 1));
+    float roughness =
+        static_cast<float>(mip) / static_cast<float>(mipLevels - 1);
+    prefilterShader.setFloat("roughness", roughness);
 
     for (int i = 0; i < 6; ++i) {
       glBufferSubData(GL_UNIFORM_BUFFER, sizeof(glm::mat4), sizeof(glm::mat4),
@@ -602,12 +615,26 @@ int main(void) {
 
   glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, mipLevels - 1);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+  setupFramebufferTexture();
+
+  glBindFramebuffer(GL_FRAMEBUFFER, captureFBO);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                         brdfLUTTexture, 0);
+
+  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    std::cout << "BRDF LUT FBO incomplete\n";
+
+  glViewport(0, 0, 512, 512);
+  brdfShader.use();
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glBindVertexArray(quadVAO);
+  glDrawArrays(GL_TRIANGLES, 0, 6);
 
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glEnable(GL_CULL_FACE);
   glViewport(0, 0, fbWidth, fbHeight);
-
-  setupFramebufferTexture();
 
   r.rod.particle[0] = &r.particle;
   r.rod.particle[1] = &b.particle;
@@ -770,9 +797,9 @@ int main(void) {
     oceanModel = glm::translate(oceanModel, glm::vec3(0.0, -10.0, 0.0));
     oceanModel = glm::scale(oceanModel, glm::vec3(scale));
     oceanShader.setMat4("model", oceanModel);
-    oceanShader.setVec3("material.diffuseColor",
-                        glm::vec3(0.32f, 0.52f, 0.72f));
-    oceanShader.setFloat("material.shininess", shininess);
+    oceanShader.setInt("irradianceMap", 0);
+    oceanShader.setInt("prefilterMap", 1);
+    oceanShader.setInt("brdfLUT", 2);
     oceanShader.setVec3("dirLight.direction", -lightPos);
     oceanShader.setVec3("dirLight.ambient", lightAmbient);
     oceanShader.setVec3("dirLight.diffuse", lightDiffuse);
@@ -785,6 +812,8 @@ int main(void) {
     oceanShader.setFloat("drag", 0.3f);
     oceanShader.setInt("maxWaves", maxWaves);
     oceanShader.setFloat("k", 2.0);
+    oceanShader.setFloat("ao", 1.0f);
+    oceanShader.setFloat("roughness", 0.28f);
     shader.setVec3("albedo", lightAmbient + lightDiffuse);
     shader.setFloat("ao", 1.0f);
     shader.setFloat("roughness", 0.28f);
@@ -807,14 +836,18 @@ int main(void) {
     }
 
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
-    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, brdfLUTTexture);
     ocean.Draw(oceanShader);
 
     shader.use();
+    shader.setInt("irradianceMap", 0);
+    shader.setInt("prefilterMap", 1);
+    shader.setInt("brdfLUT", 2);
     shader.setVec3("viewPos", camera.position);
-    shader.setFloat("material.shininess", shininess);
     shader.setVec3("albedo", 0.5f, 0.0f, 0.0f);
     shader.setFloat("ao", 1.0f);
     shader.setFloat("roughness", 0.28f);
@@ -831,14 +864,16 @@ int main(void) {
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, brdfLUTTexture);
     renderScene(shader, fbWidth, fbHeight);
 
     glDepthMask(GL_FALSE);
     skyboxShader.use();
-    // glActiveTexture(GL_TEXTURE0);
-    // glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, prefilterMap);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
     skybox.Draw(skyboxShader);
     glDepthMask(GL_TRUE);
 
@@ -851,12 +886,15 @@ int main(void) {
     glClear(GL_COLOR_BUFFER_BIT);
     frameBufferShader.use();
     frameBufferShader.setInt("screenTexture", 0);
+
     glBindVertexArray(quadVAO);
     glBindTexture(GL_TEXTURE_2D, fbColorBuffer);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 
     glfwSwapBuffers(window);
     glfwSwapInterval(0);
+
+    // TODO: Fix timestep | fix your timestep article
     glfwWaitEventsTimeout(1.0 / 60.0);
     glfwPollEvents();
   }
